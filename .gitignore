@@ -103,6 +103,7 @@ celerybeat.pid
 
 # Environments
 .env
+.env.*
 .venv
 env/
 venv/
@@ -133,6 +134,11 @@ xiao_config.json
 *.json
 config/
 *.mp3
+.mi.token
+*.token
+*.jsonl
+secrets.json
+runtime/
 .pdm-python
 .pdm-build/
 *.sh
