@@ -86,7 +86,7 @@ def main():
     parser.add_argument(
         "--tts",
         help="TTS provider",
-        choices=["mi", "edge", "openai", "azure", "google", "baidu", "volc", "fish"],
+        choices=["mi", "edge", "openai", "azure", "google", "baidu", "volc", "minimax", "fish"],
     )
     parser.add_argument(
         "--config",
