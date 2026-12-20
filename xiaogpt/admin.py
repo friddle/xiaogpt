@@ -35,7 +35,6 @@ class AdminSettings:
     password: str = field(repr=False)
     deepseek_key: str = field(repr=False)
     minimax_key_present: bool
-    minimax_group_present: bool
     xiaomi_auth_present: bool
     xiaomi_did_present: bool
     xiaomi_token_present: bool
@@ -96,9 +95,6 @@ class AdminSettings:
             deepseek_key=str(deepseek_key),
             minimax_key_present=bool(
                 os.getenv("MINIMAX_API_KEY") or tts_options.get("api_key")
-            ),
-            minimax_group_present=bool(
-                os.getenv("MINIMAX_GROUP_ID") or tts_options.get("group_id")
             ),
             xiaomi_auth_present=(xiaomi_account and xiaomi_password)
             or xiaomi_cookie
@@ -305,7 +301,6 @@ def create_app(settings: AdminSettings) -> web.Application:
                 "configured": {
                     "deepseek_key": bool(settings.deepseek_key),
                     "minimax_key": settings.minimax_key_present,
-                    "minimax_group": settings.minimax_group_present,
                     "xiaomi_auth": settings.xiaomi_auth_present,
                     "xiaomi_did": settings.xiaomi_did_present,
                     "xiaomi_token_cached": settings.xiaomi_token_present,

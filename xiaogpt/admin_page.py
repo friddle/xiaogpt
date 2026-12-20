@@ -104,7 +104,6 @@ PAGE = r"""<!doctype html>
       statusRow('对话模型', Object.assign(document.createElement('span'), {textContent: value.model}));
       statusRow('DeepSeek Key', badge(value.configured.deepseek_key));
       statusRow('MiniMax Key', badge(value.configured.minimax_key));
-      statusRow('MiniMax Group ID', badge(value.configured.minimax_group));
       statusRow('小米登录凭据', badge(value.configured.xiaomi_auth));
       statusRow('音箱 DID', badge(value.configured.xiaomi_did));
     }

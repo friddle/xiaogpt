@@ -59,7 +59,6 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             password="a-long-private-password",
             deepseek_key="test-secret-key",
             minimax_key_present=True,
-            minimax_group_present=False,
             xiaomi_auth_present=True,
             xiaomi_did_present=True,
             xiaomi_token_present=False,
@@ -113,7 +112,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(value["speaker"], "unknown")
         self.assertTrue(value["configured"]["deepseek_key"])
         self.assertTrue(value["configured"]["minimax_key"])
-        self.assertFalse(value["configured"]["minimax_group"])
+        self.assertNotIn("minimax_group", value["configured"])
         response = await self.client.get("/", headers=self.auth)
         page = await response.text()
         self.assertIn("小爱对话后台", page)
@@ -190,7 +189,7 @@ class SettingsTests(unittest.TestCase):
             config_path.write_text(
                 "model: deepseek:deepseek-chat\n"
                 "api_key: deepseek-private-key\n"
-                "tts_options:\n  api_key: minimax-private-key\n  group_id: private-group\n"
+                "tts_options:\n  api_key: minimax-private-key\n"
                 "account: xiaomi-user\npassword: xiaomi-private-password\n"
                 "hardware: S12\nmi_did: private-did\n",
                 encoding="utf-8",
@@ -206,7 +205,6 @@ class SettingsTests(unittest.TestCase):
                     "MI_PASS": "",
                     "MI_DID": "",
                     "MINIMAX_API_KEY": "",
-                    "MINIMAX_GROUP_ID": "",
                 },
             ):
                 settings = AdminSettings.from_env()
@@ -216,6 +214,39 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("deepseek-private-key", repr(settings))
         self.assertNotIn("a-long-private-password", repr(settings))
         self.assertNotIn("xiaomi-private-password", repr(settings))
+
+    def test_private_json_config_detects_provider_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            config_path.write_text(
+                json.dumps(
+                    {
+                        "model": "deepseek:deepseek-chat",
+                        "api_key": "json-deepseek-key",
+                        "tts": "minimax",
+                        "tts_options": {"api_key": "json-minimax-key"},
+                        "hardware": "LX5A",
+                        "mi_did": "local-device-id",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.dict(
+                os.environ,
+                {
+                    "XIAOGPT_ADMIN_PASSWORD": "a-long-private-password",
+                    "XIAOGPT_CONFIG": str(config_path),
+                    "DEEPSEEK_API_KEY": "",
+                    "REPUBLIC_DEEPSEEK_API_KEY": "",
+                    "MINIMAX_API_KEY": "",
+                    "MI_DID": "",
+                },
+            ):
+                settings = AdminSettings.from_env()
+        self.assertEqual(settings.deepseek_key, "json-deepseek-key")
+        self.assertTrue(settings.minimax_key_present)
+        self.assertEqual(settings.hardware, "LX5A")
+        self.assertTrue(settings.xiaomi_did_present)
 
 
 if __name__ == "__main__":

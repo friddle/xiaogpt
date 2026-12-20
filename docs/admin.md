@@ -7,7 +7,8 @@ Tailscale IP。部署到 Docker 时，把容器监听地址设为 `0.0.0.0`，�
 
 ## 配置
 
-所有密钥只放在 NAS 的私有环境变量或挂载的 `/config/config.yaml`，不要提交到 Git。
+所有密钥只放在 NAS 的私有环境变量或挂载的配置文件，不要提交到 Git。
+`XIAOGPT_CONFIG` 可以指向 YAML 或 JSON 文件。
 
 | 环境变量 | 用途 |
 | --- | --- |
@@ -18,12 +19,13 @@ Tailscale IP。部署到 Docker 时，把容器监听地址设为 `0.0.0.0`，�
 | `XIAOGPT_CONFIG` | XiaoGPT 私有配置文件，默认 `/config/config.yaml` |
 | `DEEPSEEK_API_KEY` | 网页对话测试的 Key；也支持 `REPUBLIC_DEEPSEEK_API_KEY` 或 DeepSeek 模型配置文件里的 `api_key` |
 | `DEEPSEEK_MODEL` | 网页对话模型；默认取配置文件的 `deepseek:` 模型，否则为 `deepseek-chat` |
-| `MINIMAX_API_KEY` / `MINIMAX_GROUP_ID` | 仅用于状态展示是否已配置；音箱进程仍从自己的 TTS 配置读取 |
+| `MINIMAX_API_KEY` | 用于状态展示是否已配置；音箱进程也可从自己的 TTS 配置读取 |
 | `XIAOGPT_CONVERSATION_LOG` | 音箱和网页共用的私有 JSONL 日志，默认 `/config/conversations.jsonl` |
 | `XIAOGPT_SPEAKER_STATUS_FILE` | 可选音箱进程心跳，默认 `/config/speaker-status.json` |
 
-`/config/config.yaml` 中的 `tts_options.api_key` 和 `tts_options.group_id` 也会被识别为
-MiniMax 已配置。状态接口只返回布尔值，不返回 Key、账号、密码、Cookie 或 Token。
+配置文件中的 `tts_options.api_key` 也会被识别为 MiniMax 已配置。当前 MiniMax
+直连 T2A v2 使用 Bearer Key，无需 Group ID。状态接口只返回布尔值，不返回 Key、
+账号、密码、Cookie 或 Token。
 
 NAS 上的 Python 环境启动示例（占位值应从 NAS 私有配置读取，不要写入 Git）：
 
