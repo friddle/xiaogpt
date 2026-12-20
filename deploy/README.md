@@ -20,7 +20,9 @@ conversation can still be stopped with the configured end phrase.
 
 | Key | Purpose |
 | --- | --- |
-| `admin_password` | Private console Basic password, at least 16 characters |
+| `admin_password` | Private console Basic password, at least 16 characters by default |
+| `admin_user` | Private console Basic username, defaults to `admin` |
+| `admin_allow_short_password` | Set to `true` to explicitly allow passwords of at least 8 characters |
 | `deepseek_api_key` | DeepSeek key for console SSE test |
 | `admin_host`, `admin_port` | NAS Tailscale address and private console port |
 | `speaker_host`, `speaker_port` | NAS LAN address and audio serving port |

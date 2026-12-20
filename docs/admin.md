@@ -14,6 +14,7 @@ Tailscale IP。部署到 Docker 时，把容器监听地址设为 `0.0.0.0`，�
 | --- | --- |
 | `XIAOGPT_ADMIN_PASSWORD` | **必填**，至少 16 字符；缺少时后台拒绝启动 |
 | `XIAOGPT_ADMIN_USER` | 登录用户名，默认 `admin` |
+| `XIAOGPT_ADMIN_ALLOW_SHORT_PASSWORD` | 设为 `1` 时允许至少 8 字符的密码；仅在私有网络且明确需要时使用 |
 | `XIAOGPT_ADMIN_HOST` | 监听地址，默认 `127.0.0.1` |
 | `XIAOGPT_ADMIN_PORT` | 监听端口，默认 `8767` |
 | `XIAOGPT_CONFIG` | XiaoGPT 私有配置文件，默认 `/config/config.yaml` |

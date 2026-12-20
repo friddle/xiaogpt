@@ -179,9 +179,31 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
 
 class SettingsTests(unittest.TestCase):
     def test_missing_admin_password_fails_closed(self):
-        with patch.dict(os.environ, {"XIAOGPT_ADMIN_PASSWORD": ""}):
+        with patch.dict(
+            os.environ,
+            {
+                "XIAOGPT_ADMIN_PASSWORD": "",
+                "XIAOGPT_ADMIN_ALLOW_SHORT_PASSWORD": "0",
+            },
+        ):
             with self.assertRaisesRegex(ValueError, "at least 16"):
                 AdminSettings.from_env()
+
+    def test_short_admin_password_requires_explicit_private_opt_in(self):
+        overrides = {
+            "XIAOGPT_ADMIN_USER": "example",
+            "XIAOGPT_ADMIN_PASSWORD": "sample-pass12",
+            "XIAOGPT_ADMIN_ALLOW_SHORT_PASSWORD": "0",
+            "XIAOGPT_CONFIG": "/nonexistent/xiaogpt-test-config.json",
+        }
+        with patch.dict(os.environ, overrides):
+            with self.assertRaisesRegex(ValueError, "at least 16"):
+                AdminSettings.from_env()
+            os.environ["XIAOGPT_ADMIN_ALLOW_SHORT_PASSWORD"] = "1"
+            settings = AdminSettings.from_env()
+        self.assertEqual(settings.username, "example")
+        self.assertTrue(settings.allow_short_password)
+        create_app(settings)
 
     def test_config_secret_values_are_hidden_from_repr(self):
         with tempfile.TemporaryDirectory() as directory:

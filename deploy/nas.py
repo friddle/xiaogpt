@@ -44,6 +44,10 @@ def main() -> None:
 
     if args.mode == "admin":
         os.environ["XIAOGPT_ADMIN_PASSWORD"] = secrets["admin_password"]
+        os.environ["XIAOGPT_ADMIN_USER"] = secrets.get("admin_user", "admin")
+        os.environ["XIAOGPT_ADMIN_ALLOW_SHORT_PASSWORD"] = (
+            "1" if secrets.get("admin_allow_short_password") is True else "0"
+        )
         os.environ["DEEPSEEK_API_KEY"] = secrets["deepseek_api_key"]
         os.environ["XIAOGPT_ADMIN_HOST"] = secrets["admin_host"]
         os.environ["XIAOGPT_ADMIN_PORT"] = str(secrets.get("admin_port", 8767))

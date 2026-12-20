@@ -46,13 +46,18 @@ class AdminSettings:
     port: int = 8767
     conversation_log: Path = Path("/config/conversations.jsonl")
     speaker_status_file: Path = Path("/config/speaker-status.json")
+    allow_short_password: bool = False
 
     @classmethod
     def from_env(cls) -> AdminSettings:
         password = os.environ.get("XIAOGPT_ADMIN_PASSWORD", "")
-        if len(password) < 16:
+        allow_short_password = (
+            os.environ.get("XIAOGPT_ADMIN_ALLOW_SHORT_PASSWORD") == "1"
+        )
+        minimum_length = 8 if allow_short_password else 16
+        if len(password) < minimum_length:
             raise ValueError(
-                "XIAOGPT_ADMIN_PASSWORD must contain at least 16 characters"
+                f"XIAOGPT_ADMIN_PASSWORD must contain at least {minimum_length} characters"
             )
 
         config_path = Path(os.environ.get("XIAOGPT_CONFIG", "/config/config.yaml"))
@@ -115,6 +120,7 @@ class AdminSettings:
             speaker_status_file=Path(
                 os.getenv("XIAOGPT_SPEAKER_STATUS_FILE", "/config/speaker-status.json")
             ),
+            allow_short_password=allow_short_password,
         )
 
 
@@ -238,7 +244,7 @@ async def _deepseek_deltas(content: aiohttp.StreamReader) -> AsyncIterator[str]:
 
 
 def create_app(settings: AdminSettings) -> web.Application:
-    if len(settings.password) < 16:
+    if len(settings.password) < (8 if settings.allow_short_password else 16):
         raise ValueError("Admin password is missing or too short")
     if not settings.username or ":" in settings.username:
         raise ValueError("Invalid admin username")
