@@ -37,7 +37,7 @@ class AdminSettings:
     minimax_key_present: bool
     xiaomi_auth_present: bool
     xiaomi_did_present: bool
-    xiaomi_token_present: bool
+    xiaomi_token_path: Path
     hardware: str
     model: str
     prompt: str = field(repr=False)
@@ -100,7 +100,7 @@ class AdminSettings:
             or xiaomi_cookie
             or token_path.is_file(),
             xiaomi_did_present=bool(os.getenv("MI_DID") or config.get("mi_did")),
-            xiaomi_token_present=token_path.is_file(),
+            xiaomi_token_path=token_path,
             hardware=str(config.get("hardware") or "未配置"),
             model=model,
             prompt=str(config.get("prompt") or "请用简短自然的中文回答。"),
@@ -303,7 +303,7 @@ def create_app(settings: AdminSettings) -> web.Application:
                     "minimax_key": settings.minimax_key_present,
                     "xiaomi_auth": settings.xiaomi_auth_present,
                     "xiaomi_did": settings.xiaomi_did_present,
-                    "xiaomi_token_cached": settings.xiaomi_token_present,
+                    "xiaomi_token_cached": settings.xiaomi_token_path.is_file(),
                 },
                 "csrf_token": csrf_token,
             }

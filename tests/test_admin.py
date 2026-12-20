@@ -61,7 +61,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
             minimax_key_present=True,
             xiaomi_auth_present=True,
             xiaomi_did_present=True,
-            xiaomi_token_present=False,
+            xiaomi_token_path=self.home / ".mi.token",
             hardware="S12",
             model="deepseek-chat",
             prompt="Respond briefly.",
