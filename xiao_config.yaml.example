@@ -41,6 +41,8 @@ change_prompt_keyword:
 start_conversation: "开始持续对话"
 # 结束持续对话关键词
 end_conversation: "结束持续对话"
+# 启动后默认进入持续对话；每次仍需唤醒小爱
+auto_conversation: true
 # 使用流式响应，获得更快的响应
 stream: true
 # 传给模型的参数，如 temperature, top_p, max_tokens

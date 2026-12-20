@@ -48,7 +48,7 @@ LLM 调用统一由 [Republic](https://getrepublic.org) 完成，支持 [Republi
 - 参考官方 [MiService](https://github.com/Yonsm/MiService) 项目 README 并在本地 terminal 跑 `miservice list` 拿到你音响的 DID 成功 **别忘了设置 export MI_DID=xxx** 这个 MI_DID 用
 - 官方 MiService 会优先读取当前用户的 `~/.mi.token`，仅在 token 缺失或认证被拒绝时登录，重新认证会先用保存的 passToken 续期。首次登录或 passToken 也失效时可能需要在交互终端输入短信/邮件验证码；可先运行 `miservice mina` 完成登录。可通过环境变量 `XIAOGPT_MI_TOKEN_PATH` 修改 xiaogpt 使用的 token 路径，Docker 部署见下方说明；有效 token 下重启无需重新输入验证码。升级已有环境时先卸载 `miservice-fork`，避免两个发行包共用 `miservice` 模块造成冲突，再安装项目依赖。
 - run `xiaogpt --hardware ${your_hardware}` hardware 你看小爱屁股上有型号，输入进来，如果在屁股上找不到或者型号不对，可以用 `miservice mina` 找到型号
-- 跑起来之后就可以问小爱同学问题了，“帮我”或“请”开头的问题，会发送一份给 LLM 然后小爱同学用 tts 回答
+- 跑起来之后默认进入持续对话。唤醒小爱并提问后，识别出的文字会发送给 LLM，由小爱播放回复。可用 `auto_conversation: false` 恢复仅关键词触发。
 - 如果上面不可用，可以尝试用手机抓包，<https://userprofile.mina.mi.com/device_profile/v2/conversation> 找到 cookie 利用 `--cookie '${cookie}'` cookie 别忘了用单引号包裹
 - 默认用目前 ubus, 如果你的设备不支持 ubus 可以使用 `--use_command` 来使用 command 来 tts
 - 使用 `--mute_xiaoai` 选项，可以快速停掉小爱的回答
@@ -58,7 +58,7 @@ LLM 调用统一由 [Republic](https://getrepublic.org) 完成，支持 [Republi
 - 用 `--api_key` 指定 API key，不指定时读取环境变量 `REPUBLIC_<PROVIDER>_API_KEY`（如 `REPUBLIC_DEEPSEEK_API_KEY`）；`openai` 还会读取 `OPENAI_API_KEY`，`doubao` 还会读取 `ARK_API_KEY`
 - 如果你遇到了墙需要用 Cloudflare Workers 替换 api_base 请使用 `--api_base ${url}` 来替换。 **请注意，此处你输入的 api 应该是'`https://xxxx/v1`'的字样，域名需要用引号包裹**
 - 其他 OpenAI 兼容的服务（通义千问、Groq、PPIO、接口AI 等）用 `openai:<模型名> --api_base <服务地址> --api_format chat` 接入
-- 可以跟小爱说 `开始持续对话` 自动进入持续对话状态，`结束持续对话` 结束持续对话状态。
+- 可以跟小爱说 `开始持续对话` 或 `结束持续对话` 切换持续对话状态。
 - 可以使用 `--tts edge` 来获取更好的 tts 能力
 - 可以使用 `--tts fish --fish_api_key <your-fish-key> --fish_voice_key <fish-voice>` 来获取 [fish-audio](https://fish.audio/) 能力 (如何获取 fish voice 见下)
 - 可以使用 `--tts openai`、`--tts azure` 等第三方 TTS，所需的 key 等参数通过配置文件中的 `tts_options` 传入，见下方 [第三方 TTS](#第三方-tts)
@@ -143,6 +143,7 @@ gpt_options:
 | change_prompt_keyword | 更改提示词触发列表                                                      | `["更改提示词"]`                                 |
 | start_conversation    | 开始持续对话关键词                                                      | `开始持续对话`                                   |
 | end_conversation      | 结束持续对话关键词                                                      | `结束持续对话`                                   |
+| auto_conversation     | 启动后默认进入持续对话；每次提问仍需唤醒小爱                            | `true`                                           |
 | stream                | 使用流式响应，获得更快的响应                                            | `false`                                          |
 | mute_xiaoai           | 快速停掉小爱自己的回答                                                  | `false`                                          |
 | use_command           | 使用 MI command 与小爱交互                                              | `false`                                          |
@@ -246,6 +247,23 @@ tts_options:
   api_key: sk-xxxx
   api_base: https://api.openai.com/v1
 ```
+
+MiniMax 使用 T2A v2 接口，设置 `MINIMAX_API_KEY` 环境变量即可，无需 GroupId：
+
+```yaml
+model: deepseek:deepseek-chat
+stream: true
+auto_conversation: true
+mute_xiaoai: true
+tts: minimax
+tts_options:
+  model: speech-02-hd
+  voice: female-shaonv
+```
+
+DeepSeek key 从 `REPUBLIC_DEEPSEEK_API_KEY` 环境变量读取。不要把 API key、小米密码或 `.mi.token` 写入 Git。第三方 TTS 会在本地启动 HTTP 音频服务；`XIAOGPT_HOSTNAME` 指定音箱可访问的地址，`XIAOGPT_BIND_HOST` 指定仅监听的本机地址，`XIAOGPT_PORT` 指定端口。部署到 NAS 时把监听地址设置为 NAS 的局域网 IP，并限制该端口仅局域网可访问。
+
+可选设置 `XIAOGPT_CONVERSATION_LOG` 保存对话到仅当前用户可读写的 JSONL 文件，供私人后台查看；默认不保存。可设置 `XIAOGPT_SPEAKER_STATUS_FILE` 写入状态心跳。普通日志不会输出对话内容或密钥。
 
 For edge 查看更多语言支持，从中选择一个
 

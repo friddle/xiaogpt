@@ -7,8 +7,10 @@ import json
 import logging
 import os
 import re
+import tempfile
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -103,14 +105,18 @@ class MiGPT:
         self.device_id = ""
         self.mina_service = None
         self.miio_service = None
-        self.in_conversation = False
+        self.in_conversation = config.auto_conversation
         self.polling_event = asyncio.Event()
         self.last_record = asyncio.Queue(1)
+        self.conversation_log = os.getenv("XIAOGPT_CONVERSATION_LOG", "")
+        self.status_file = os.getenv("XIAOGPT_SPEAKER_STATUS_FILE", "")
+        self._last_status_write = 0.0
         # setup logger
+        # MiService can include authentication response bodies in error logs.
+        logging.getLogger("miservice").setLevel(logging.CRITICAL)
         self.log = logging.getLogger("xiaogpt")
         self.log.setLevel(logging.DEBUG if config.verbose else logging.INFO)
         self.log.addHandler(RichHandler())
-        self.log.debug(config)
         self.mi_session = ClientSession()
 
     async def close(self):
@@ -128,13 +134,8 @@ class MiGPT:
                         "Listening new message, timestamp: %s", self.last_timestamp
                     )
                 new_record = await self.get_latest_ask_from_xiaoai(session)
+                self._maybe_write_status()
                 start = time.perf_counter()
-                if log_polling:
-                    self.log.debug(
-                        "Polling_event, timestamp: %s %s",
-                        self.last_timestamp,
-                        new_record,
-                    )
                 await self.polling_event.wait()
                 if (
                     self.config.mute_xiaoai
@@ -265,7 +266,6 @@ class MiGPT:
             rf"^({'|'.join(self.config.change_prompt_keyword)})", "", new_prompt
         )
         new_prompt = "以下都" + new_prompt
-        print(f"Prompt from {self.config.prompt} change to {new_prompt}")
         self.config.prompt = new_prompt
 
     async def get_latest_ask_from_xiaoai(self, session: ClientSession) -> dict | None:
@@ -282,7 +282,8 @@ class MiGPT:
                 )
             except Exception as e:
                 self.log.warning(
-                    "Execption when get latest ask from xiaoai: %s", str(e)
+                    "Exception when getting latest ask from xiaoai: %s",
+                    type(e).__name__,
                 )
                 continue
             try:
@@ -369,8 +370,8 @@ class MiGPT:
 
         def done_callback(future):
             queue.put_nowait(EOF)
-            if future.exception():
-                self.log.error(future.exception())
+            if not future.cancelled() and (error := future.exception()):
+                self.log.error("LLM stream failed: %s", type(error).__name__)
 
         self.polling_event.set()
         queue = asyncio.Queue()
@@ -411,14 +412,17 @@ class MiGPT:
             f"{self.config.wakeup_command} {WAKEUP_KEYWORD} 0",
         )
 
+    async def try_wakeup_xiaoai(self):
+        try:
+            await self.wakeup_xiaoai()
+        except Exception as e:
+            self.log.warning("XiaoAI wakeup failed: %s", type(e).__name__)
+
     async def run_forever(self):
         await self.init_all_data()
         task = asyncio.create_task(self.poll_latest_ask())
         assert task is not None  # to keep the reference to task, do not remove this
-        print(
-            f"Running xiaogpt now, 用 [green]{'/'.join(self.config.keyword)}[/] 开头来提问"
-        )
-        print(f"或用 [green]{self.config.start_conversation}[/] 开始持续对话")
+        print("Running xiaogpt now")
         while True:
             self.polling_event.set()
             new_record = await self.last_record.get()
@@ -428,7 +432,7 @@ class MiGPT:
                 if not self.in_conversation:
                     print("开始对话")
                     self.in_conversation = True
-                    await self.wakeup_xiaoai()
+                    await self.try_wakeup_xiaoai()
                 await self.stop_if_xiaoai_is_playing()
                 continue
             elif query == self.config.end_conversation:
@@ -440,7 +444,6 @@ class MiGPT:
 
             # we can change prompt
             if self.need_change_prompt(new_record):
-                print(new_record)
                 self._change_prompt(new_record.get("query", ""))
 
             if not self.need_ask_gpt(new_record):
@@ -450,43 +453,71 @@ class MiGPT:
             # drop key words
             query = re.sub(rf"^({'|'.join(self.config.keyword)})", "", query)
 
-            print("-" * 20)
-            print("问题：" + query + "？")
-
             if self.config.mute_xiaoai:
                 await self.stop_if_xiaoai_is_playing()
             else:
                 # waiting for xiaoai speaker done
                 await asyncio.sleep(8)
-            await self.do_tts(f"正在问{self.chatbot.name}请耐心等待")
             try:
-                print(
-                    "以下是小爱的回答：",
-                    new_record.get("answers", [])[0].get("tts", {}).get("text"),
-                )
-            except IndexError:
-                print("小爱没回")
-            print(f"以下是 {self.chatbot.name} 的回答：", end="")
-            try:
-                await self.speak(self.ask_gpt(query))
+                answer = await self.speak(self.ask_gpt(query))
             except Exception as e:
-                print(f"{self.chatbot.name} 回答出错 {str(e)}")
+                self.log.error("Speaker reply failed: %s", type(e).__name__)
             else:
-                print("回答完毕")
+                self._record_conversation(query, answer)
             if self.in_conversation:
-                print(f"继续对话，或用 `{self.config.end_conversation}` 结束对话")
-                await self.wakeup_xiaoai()
+                await self.try_wakeup_xiaoai()
 
-    async def speak(self, text_stream: AsyncIterator[str]) -> None:
+    async def speak(self, text_stream: AsyncIterator[str]) -> str:
         first_chunk = await text_stream.__anext__()
         # Detect the language from the first chunk
         # Add suffix '-' because tetos expects it to exist when selecting voices
         # however, the nation code is never used.
         lang = detect_language(first_chunk) + "-"
 
+        answer = [first_chunk]
+
         async def gen():  # reconstruct the generator
             yield first_chunk
             async for text in text_stream:
+                answer.append(text)
                 yield text
 
         await self.tts.synthesize(lang, gen())
+        return "".join(answer)
+
+    def _record_conversation(self, question: str, answer: str) -> None:
+        if not self.conversation_log:
+            return
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "source": "speaker",
+            "question": question,
+            "answer": answer,
+        }
+        try:
+            flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(self.conversation_log, flags, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as file:
+                os.fchmod(file.fileno(), 0o600)
+                file.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except OSError as e:
+            self.log.error("Conversation log write failed: %s", type(e).__name__)
+
+    def _maybe_write_status(self) -> None:
+        if not self.status_file or time.monotonic() - self._last_status_write < 30:
+            return
+        self._last_status_write = time.monotonic()
+        path = Path(self.status_file)
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=path.parent, delete=False
+            ) as file:
+                temp_path = Path(file.name)
+                os.fchmod(file.fileno(), 0o600)
+                json.dump({"timestamp": time.time()}, file)
+            os.replace(temp_path, path)
+        except OSError as e:
+            self.log.error("Speaker status write failed: %s", type(e).__name__)
+            if temp_path:
+                temp_path.unlink(missing_ok=True)

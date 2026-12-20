@@ -4,7 +4,6 @@ import queue
 import random
 import threading
 import uuid
-from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import AsyncIterator
 
@@ -15,18 +14,19 @@ from xiaogpt.tts.base import TTS, logger
 from xiaogpt.utils import get_hostname
 
 
-@lru_cache(maxsize=64)
-def get_queue(key: str) -> queue.Queue[bytes]:
-    return queue.Queue()
+stream_queues: dict[str, queue.Queue[bytes]] = {}
 
 
 class HTTPRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        key = self.path.split("/")[-1]
+        queue = stream_queues.get(key)
+        if queue is None:
+            self.send_error(404)
+            return
         self.send_response(200)
         self.send_header("Content-type", "audio/mpeg")
         self.end_headers()
-        key = self.path.split("/")[-1]
-        queue = get_queue(key)
         chunks: list[bytes] = []
         while True:
             chunk = queue.get()
@@ -38,10 +38,10 @@ class HTTPRequestHandler(BaseHTTPRequestHandler):
             queue.put_nowait(chunk)
 
     def log_message(self, format, *args):
-        logger.debug(f"{self.address_string()} - {format}", *args)
+        pass
 
     def log_error(self, format, *args):
-        logger.error(f"{self.address_string()} - {format}", *args)
+        pass
 
 
 class TetosLiveTTS(TTS):
@@ -66,25 +66,33 @@ class TetosLiveTTS(TTS):
 
     async def synthesize(self, lang: str, text_stream: AsyncIterator[str]) -> None:
         key = str(uuid.uuid4())
-        queue = get_queue(key)
+        chunks = queue.Queue()
+        stream_queues[key] = chunks
 
         async def worker():
-            async for chunk in self.speaker.live(text_stream, lang):
-                queue.put(chunk)
-            queue.put(b"")
+            try:
+                async for chunk in self.speaker.live(text_stream, lang):
+                    chunks.put(chunk)
+            finally:
+                chunks.put(b"")
 
         task = asyncio.create_task(worker())
-        await self.mina_service.play_by_url(
-            self.device_id, f"http://{self.hostname}:{self.port}/{key}", _type=1
-        )
+        try:
+            await self.mina_service.play_by_url(
+                self.device_id, f"http://{self.hostname}:{self.port}/{key}", _type=1
+            )
 
-        while True:
-            if await self.get_if_xiaoai_is_playing():
-                logger.debug("Xiaoai is playing, waiting")
-                await asyncio.sleep(1)
-            else:
-                break
-        await task
+            while True:
+                if await self.get_if_xiaoai_is_playing():
+                    logger.debug("Xiaoai is playing, waiting")
+                    await asyncio.sleep(1)
+                else:
+                    break
+            await task
+        finally:
+            if not task.done():
+                task.cancel()
+            stream_queues.pop(key, None)
 
     def _start_http_server(self):
         # set the port range
@@ -93,11 +101,12 @@ class TetosLiveTTS(TTS):
         self.port = int(os.getenv("XIAOGPT_PORT", random.choice(port_range)))
         # create the server
         handler = HTTPRequestHandler
-        httpd = ThreadingHTTPServer(("", self.port), handler)
+        self.hostname = get_hostname()
+        bind_host = os.getenv("XIAOGPT_BIND_HOST", self.hostname)
+        httpd = ThreadingHTTPServer((bind_host, self.port), handler)
         # start the server in a new thread
         server_thread = threading.Thread(target=httpd.serve_forever)
         server_thread.daemon = True
         server_thread.start()
 
-        self.hostname = get_hostname()
         logger.info(f"Serving on {self.hostname}:{self.port}")

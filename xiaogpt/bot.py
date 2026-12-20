@@ -5,7 +5,6 @@ from typing import Any, AsyncIterator
 import httpx2
 import republic
 from republic.events import TextDelta
-from rich import print
 
 import xiaogpt.providers  # noqa: F401  register extra providers
 from xiaogpt.config import Config
@@ -49,7 +48,6 @@ class Chatbot:
     async def ask(self, query: str, **options: Any) -> str:
         response = await self.model.chat(self._messages(query), **options)
         self._add_history(query, response.message)
-        print(response.text)
         return response.text
 
     async def ask_stream(self, query: str, **options: Any) -> AsyncIterator[str]:
@@ -58,14 +56,10 @@ class Chatbot:
             async def text_gen() -> AsyncIterator[str]:
                 async for event in stream:
                     if isinstance(event, TextDelta):
-                        print(event.chunk, end="")
                         yield event.chunk
 
-            try:
-                async for sentence in split_sentences(text_gen()):
-                    yield sentence
-            finally:
-                print()
+            async for sentence in split_sentences(text_gen()):
+                yield sentence
         self._add_history(query, stream.response.message)
 
     async def close(self) -> None:

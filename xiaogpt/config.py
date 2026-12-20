@@ -79,6 +79,7 @@ class Config:
     verbose: int = 0
     start_conversation: str = "开始持续对话"
     end_conversation: str = "结束持续对话"
+    auto_conversation: bool = True
     stream: bool = False
     tts: Literal[
         "mi", "edge", "azure", "openai", "baidu", "google", "volc", "minimax", "fish"

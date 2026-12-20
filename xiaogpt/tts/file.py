@@ -2,6 +2,8 @@ import asyncio
 import functools
 import os
 import random
+import re
+import secrets
 import socket
 import tempfile
 import threading
@@ -17,11 +19,27 @@ from xiaogpt.utils import get_hostname
 
 
 class HTTPRequestHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if not re.fullmatch(r"/[A-Za-z0-9_-]{32}\.mp3", self.path):
+            self.send_error(404)
+            return
+        super().do_GET()
+
+    def do_HEAD(self):
+        if not re.fullmatch(r"/[A-Za-z0-9_-]{32}\.mp3", self.path):
+            self.send_error(404)
+            return
+        super().do_HEAD()
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
     def log_message(self, format, *args):
-        logger.debug(f"{self.address_string()} - {format}", *args)
+        pass
 
     def log_error(self, format, *args):
-        logger.error(f"{self.address_string()} - {format}", *args)
+        pass
 
     def copyfile(self, source, outputfile):
         try:
@@ -37,25 +55,28 @@ class TetosFileTTS(TTS):
     def __init__(
         self, mina_service: MiNAService, device_id: str, config: Config
     ) -> None:
-        from tetos import get_speaker
-
         super().__init__(mina_service, device_id, config)
         self.dirname = tempfile.TemporaryDirectory(prefix="xiaogpt-tts-")
-        self._start_http_server()
 
         assert config.tts and config.tts != "mi"
-        speaker_cls = get_speaker(config.tts)
+        if config.tts == "minimax":
+            from xiaogpt.tts.minimax import MinimaxSpeaker
+
+            speaker_cls = MinimaxSpeaker
+        else:
+            from tetos import get_speaker
+
+            speaker_cls = get_speaker(config.tts)
         try:
             self.speaker = speaker_cls(**config.tts_options)
         except TypeError as e:
             raise ValueError(f"{e}. Please add them via `tts_options` config") from e
+        self._start_http_server()
 
     async def make_audio_file(self, lang: str, text: str) -> tuple[Path, float]:
-        output_file = tempfile.NamedTemporaryFile(
-            suffix=".mp3", mode="wb", delete=False, dir=self.dirname.name
-        )
-        duration = await self.speaker.synthesize(text, output_file.name, lang=lang)
-        return Path(output_file.name), duration
+        path = Path(self.dirname.name) / f"{secrets.token_urlsafe(24)}.mp3"
+        duration = await self.speaker.synthesize(text, path, lang=lang)
+        return path, duration
 
     async def synthesize(self, lang: str, text_stream: AsyncIterator[str]) -> None:
         queue: asyncio.Queue[tuple[str, float]] = asyncio.Queue()
@@ -79,7 +100,6 @@ class TetosFileTTS(TTS):
                 else:
                     await asyncio.sleep(0.1)
                     continue
-            logger.debug("Playing URL %s (%s seconds)", url, duration)
             await asyncio.gather(
                 self.mina_service.play_by_url(self.device_id, url, _type=1),
                 self.wait_for_duration(duration),
@@ -93,11 +113,12 @@ class TetosFileTTS(TTS):
         self.port = int(os.getenv("XIAOGPT_PORT", random.choice(port_range)))
         # create the server
         handler = functools.partial(HTTPRequestHandler, directory=self.dirname.name)
-        httpd = ThreadingHTTPServer(("", self.port), handler)
+        self.hostname = get_hostname()
+        bind_host = os.getenv("XIAOGPT_BIND_HOST", self.hostname)
+        httpd = ThreadingHTTPServer((bind_host, self.port), handler)
         # start the server in a new thread
         server_thread = threading.Thread(target=httpd.serve_forever)
         server_thread.daemon = True
         server_thread.start()
 
-        self.hostname = get_hostname()
         logger.info(f"Serving on {self.hostname}:{self.port}")
